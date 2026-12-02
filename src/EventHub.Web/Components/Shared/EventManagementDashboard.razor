@@ -1,0 +1,506 @@
+@using EventHub.Application.Entities
+@inject EventHubApiClient Api
+@inject AuthSession Session
+
+<section class="page-heading page-heading-compact dashboard-heading">
+    <p class="eyebrow">@(IsSuperAdmin ? "EVENTHUB CONTROL" : "YOUR EVENTS")</p>
+    <h1>@(IsSuperAdmin ? "All the details." : "Make it happen.")</h1>
+    <p>@(IsSuperAdmin
+            ? "Manage events across EventHub and keep an eye on every guest list."
+            : "Create an event, bring people together, and take care of the details.")</p>
+</section>
+
+@if (!HasAccess)
+{
+    <div class="access-card">
+        <h2>Access restricted</h2>
+        <p>You need the appropriate EventHub role to view this dashboard.</p>
+        <a class="button button-primary" href="/login">Sign in</a>
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrWhiteSpace(_notice))
+    {
+        <div class="notice notice-success" role="status">@_notice</div>
+    }
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="notice notice-error" role="alert">@_error</div>
+        @if (_validationErrors.Count > 0)
+        {
+            <ul class="api-validation-list">
+                @foreach (var messages in _validationErrors.Values)
+                {
+                    @foreach (var message in messages)
+                    {
+                        <li>@message</li>
+                    }
+                }
+            </ul>
+        }
+    }
+
+    @if (IsSuperAdmin)
+    {
+        <section class="editor-panel" aria-labelledby="user-management-title">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">USER MANAGEMENT</p>
+                    <h2 id="user-management-title">Assign event organiser access</h2>
+                </div>
+            </div>
+            <p class="muted">Grant the EventOrganiser role to an existing registered user.</p>
+            <EditForm Model="_organiserForm" OnValidSubmit="AssignEventOrganiserAsync"
+                      FormName="assign-event-organiser">
+                <DataAnnotationsValidator />
+                <div class="field">
+                    <label for="organiser-email">User email address</label>
+                    <InputText id="organiser-email" class="input" type="email"
+                               autocomplete="email" @bind-Value="_organiserForm.Email" />
+                    <ValidationMessage For="@(() => _organiserForm.Email)" />
+                </div>
+                <div class="form-actions">
+                    <button class="button button-primary" type="submit" disabled="@_assigningOrganiser">
+                        @(_assigningOrganiser ? "Assigning..." : "Assign organiser role")
+                    </button>
+                </div>
+            </EditForm>
+        </section>
+    }
+
+    <div class="dashboard-toolbar">
+        <div class="dashboard-stats">
+            <div class="stat-card"><span>All events</span><strong>@_events.Count</strong></div>
+            <div class="stat-card"><span>Published</span><strong>@_events.Count(item => item.Status == Event.PublishedStatus)</strong></div>
+            <div class="stat-card"><span>Drafts</span><strong>@_events.Count(item => item.Status == Event.DraftStatus)</strong></div>
+        </div>
+        <button class="button button-primary" type="button" @onclick="StartCreate">
+            <span aria-hidden="true">+</span> Create event
+        </button>
+    </div>
+
+    @if (_showEditor)
+    {
+        <section class="editor-panel" aria-labelledby="event-editor-title">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">EVENT DETAILS</p>
+                    <h2 id="event-editor-title">@(_editingEventId is null ? "Create an event" : "Edit event")</h2>
+                </div>
+                <button class="icon-button" type="button" aria-label="Close event editor"
+                        @onclick="CloseEditor">×</button>
+            </div>
+            <EditForm Model="_form" OnValidSubmit="SaveEventAsync" FormName="event-editor">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <div class="form-grid">
+                    <div class="field field-span-two">
+                        <label for="event-title">Event title</label>
+                        <InputText id="event-title" class="input" @bind-Value="_form.Title" />
+                        <ValidationMessage For="@(() => _form.Title)" />
+                    </div>
+                    <div class="field field-span-two">
+                        <label for="event-description">Description</label>
+                        <InputTextArea id="event-description" class="input input-area"
+                                       @bind-Value="_form.Description" />
+                        <ValidationMessage For="@(() => _form.Description)" />
+                    </div>
+                    <div class="field">
+                        <label for="event-location">Location</label>
+                        <InputText id="event-location" class="input" @bind-Value="_form.Location" />
+                        <ValidationMessage For="@(() => _form.Location)" />
+                    </div>
+                    <div class="field">
+                        <label for="event-category">Category</label>
+                        <InputText id="event-category" class="input" @bind-Value="_form.Category" />
+                        <ValidationMessage For="@(() => _form.Category)" />
+                    </div>
+                    <div class="field">
+                        <label for="event-date">Date and time</label>
+                        <InputDate id="event-date" class="input" Type="InputDateType.DateTimeLocal"
+                                   @bind-Value="_form.EventDateLocal" />
+                        <ValidationMessage For="@(() => _form.EventDateLocal)" />
+                    </div>
+                    <div class="field">
+                        <label for="event-capacity">Capacity</label>
+                        <InputNumber id="event-capacity" class="input" min="1"
+                                     @bind-Value="_form.Capacity" />
+                        <ValidationMessage For="@(() => _form.Capacity)" />
+                    </div>
+                    <div class="field">
+                        <label for="event-price">Ticket price</label>
+                        <InputNumber id="event-price" class="input" min="0" step="0.01"
+                                     @bind-Value="_form.TicketPrice" />
+                        <ValidationMessage For="@(() => _form.TicketPrice)" />
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button class="button button-primary" type="submit" disabled="@_saving">
+                        @(_saving ? "Saving..." : "Save event")
+                    </button>
+                    <button class="button button-quiet" type="button" @onclick="CloseEditor">Cancel</button>
+                </div>
+            </EditForm>
+        </section>
+    }
+
+    @if (_loading)
+    {
+        <div class="loading-state"><span class="spinner"></span><span>Loading events...</span></div>
+    }
+    else if (_events.Count == 0)
+    {
+        <div class="empty-state dashboard-empty">
+            <span class="empty-mark">✳</span>
+            <h2>Nothing on the calendar yet</h2>
+            <p>Create your first event and start bringing people together.</p>
+            <button class="button button-primary" @onclick="StartCreate">Create an event</button>
+        </div>
+    }
+    else
+    {
+        <div class="managed-event-list">
+            @foreach (var eventItem in _events.OrderBy(item => item.EventDate))
+            {
+                <article class="managed-event">
+                    <div class="managed-event-date">
+                        <span>@eventItem.EventDate.ToLocalTime().ToString("MMM")</span>
+                        <strong>@eventItem.EventDate.ToLocalTime().ToString("dd")</strong>
+                    </div>
+                    <div class="managed-event-main">
+                        <div class="managed-event-title">
+                            <h2>@eventItem.Title</h2>
+                            <span class="status-pill @EventStatusClass(eventItem.Status)">@eventItem.Status</span>
+                        </div>
+                        <p>@eventItem.EventDate.ToLocalTime().ToString("ddd, MMM d · h:mm tt") <span>·</span> @eventItem.Location</p>
+                        <span class="managed-event-meta">@eventItem.Category · Capacity @eventItem.Capacity · @(eventItem.TicketPrice == 0 ? "Free" : eventItem.TicketPrice.ToString("C"))</span>
+                    </div>
+                    <div class="managed-event-actions">
+                        <button class="button button-quiet button-small" type="button"
+                                @onclick="() => EditEvent(eventItem)">Edit</button>
+                        <button class="button button-quiet button-small" type="button"
+                                @onclick="() => ToggleBookingsAsync(eventItem.Id)">
+                            @(_bookingEventId == eventItem.Id ? "Hide bookings" : "Bookings")
+                        </button>
+                        @if (eventItem.Status == Event.DraftStatus)
+                        {
+                            <button class="button button-secondary button-small" type="button"
+                                    disabled="@_working" @onclick="() => PublishAsync(eventItem.Id)">
+                                Publish
+                            </button>
+                        }
+                        @if (eventItem.Status != Event.CancelledStatus)
+                        {
+                            <button class="button button-danger button-small" type="button"
+                                    disabled="@_working" @onclick="() => CancelAsync(eventItem.Id)">
+                                Cancel
+                            </button>
+                        }
+                    </div>
+                    @if (_bookingEventId == eventItem.Id)
+                    {
+                        <div class="managed-bookings">
+                            <h3>Bookings for @eventItem.Title</h3>
+                            @if (_bookingsLoading)
+                            {
+                                <div class="loading-state loading-inline"><span class="spinner"></span><span>Loading bookings...</span></div>
+                            }
+                            else if (_eventBookings.Count == 0)
+                            {
+                                <p class="muted">No bookings for this event yet.</p>
+                            }
+                            else
+                            {
+                                <div class="booking-table-wrap">
+                                    <table class="booking-table">
+                                        <thead>
+                                            <tr><th>Booking</th><th>Booked at</th><th>Status</th><th>Attendance</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var booking in _eventBookings)
+                                            {
+                                                <tr>
+                                                    <td>#@booking.Id</td>
+                                                    <td>@booking.BookingDate.ToLocalTime().ToString("MMM d, yyyy · h:mm tt")</td>
+                                                    <td><span class="status-pill @BookingStatusClass(booking.Status)">@booking.Status</span></td>
+                                                    <td>@(booking.IsAttended ? "Attended" : "Not checked in")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                        </div>
+                    }
+                </article>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter]
+    public bool IsSuperAdmin { get; set; }
+
+    private readonly Dictionary<string, string[]> _validationErrors = [];
+    private IReadOnlyList<EventDto> _events = [];
+    private IReadOnlyList<BookingDto> _eventBookings = [];
+    private EventFormModel _form = new();
+    private UserManagementForm _organiserForm = new();
+    private bool _loading = true;
+    private bool _saving;
+    private bool _working;
+    private bool _assigningOrganiser;
+    private bool _showEditor;
+    private bool _bookingsLoading;
+    private int? _editingEventId;
+    private int? _bookingEventId;
+    private string? _error;
+    private string? _notice;
+
+    private bool HasAccess => IsSuperAdmin
+        ? Session.HasRole("SuperAdmin")
+        : Session.HasRole("EventOrganiser") || Session.HasRole("SuperAdmin");
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HasAccess)
+        {
+            await LoadEventsAsync();
+        }
+        else
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadEventsAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _events = await Api.GetManagedEventsAsync();
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Check that the API is running and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void StartCreate()
+    {
+        _form = new EventFormModel();
+        _editingEventId = null;
+        _showEditor = true;
+        ClearMessages();
+    }
+
+    private void EditEvent(EventDto eventItem)
+    {
+        _form = EventFormModel.FromEvent(eventItem);
+        _editingEventId = eventItem.Id;
+        _showEditor = true;
+        ClearMessages();
+    }
+
+    private void CloseEditor()
+    {
+        _showEditor = false;
+        _editingEventId = null;
+    }
+
+    private async Task SaveEventAsync()
+    {
+        _saving = true;
+        ClearMessages();
+        try
+        {
+            if (_editingEventId is int eventId)
+            {
+                await Api.UpdateEventAsync(eventId, _form.ToRequest());
+                _notice = "Event updated.";
+            }
+            else
+            {
+                await Api.CreateEventAsync(_form.ToRequest());
+                _notice = "Event created as a draft.";
+            }
+
+            _showEditor = false;
+            _editingEventId = null;
+            await LoadEventsAsync();
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task AssignEventOrganiserAsync()
+    {
+        _assigningOrganiser = true;
+        ClearMessages();
+        try
+        {
+            var result = await Api.AssignEventOrganiserAsync(
+                _organiserForm.Email.Trim());
+            _notice = result.Message;
+            _organiserForm.Email = string.Empty;
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _assigningOrganiser = false;
+        }
+    }
+
+    private async Task PublishAsync(int eventId)
+    {
+        _working = true;
+        ClearMessages();
+        try
+        {
+            await Api.PublishEventAsync(eventId);
+            _notice = "Event published.";
+            await LoadEventsAsync();
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _working = false;
+        }
+    }
+
+    private async Task CancelAsync(int eventId)
+    {
+        _working = true;
+        ClearMessages();
+        try
+        {
+            await Api.CancelEventAsync(eventId);
+            _notice = "Event cancelled.";
+            await LoadEventsAsync();
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _working = false;
+        }
+    }
+
+    private async Task ToggleBookingsAsync(int eventId)
+    {
+        if (_bookingEventId == eventId)
+        {
+            _bookingEventId = null;
+            _eventBookings = [];
+            return;
+        }
+
+        _bookingEventId = eventId;
+        _eventBookings = [];
+        _bookingsLoading = true;
+        ClearMessages();
+        try
+        {
+            _eventBookings = await Api.GetEventBookingsAsync(eventId);
+        }
+        catch (ApiException exception)
+        {
+            SetApiError(exception);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _bookingsLoading = false;
+        }
+    }
+
+    private void SetApiError(ApiException exception)
+    {
+        _error = exception.Message;
+        _validationErrors.Clear();
+        foreach (var error in exception.ValidationErrors)
+        {
+            _validationErrors[error.Key] = error.Value;
+        }
+    }
+
+    private void ClearMessages()
+    {
+        _error = null;
+        _notice = null;
+        _validationErrors.Clear();
+    }
+
+    private static string EventStatusClass(string status)
+    {
+        return status switch
+        {
+            Event.PublishedStatus => "status-confirmed",
+            Event.DraftStatus => "status-waitlisted",
+            Event.CancelledStatus => "status-cancelled",
+            _ => "status-neutral"
+        };
+    }
+
+    private static string BookingStatusClass(string status)
+    {
+        return status switch
+        {
+            Booking.ConfirmedStatus => "status-confirmed",
+            Booking.WaitlistedStatus => "status-waitlisted",
+            Booking.CancelledStatus => "status-cancelled",
+            _ => "status-neutral"
+        };
+    }
+
+    private sealed class UserManagementForm
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+    }
+}

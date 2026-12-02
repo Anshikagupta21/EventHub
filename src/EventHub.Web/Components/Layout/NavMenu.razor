@@ -1,0 +1,84 @@
+@implements IDisposable
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+<header class="site-header">
+    <div class="header-inner">
+        <NavLink class="brand" href="/" Match="NavLinkMatch.All">
+            <span class="brand-mark">E</span>
+            <span>event<span class="brand-accent">hub</span></span>
+        </NavLink>
+
+        <button class="menu-toggle" type="button" aria-label="Toggle navigation"
+                aria-expanded="@_menuOpen" @onclick="ToggleMenu">
+            <span></span><span></span><span></span>
+        </button>
+
+        <nav class="primary-nav @(_menuOpen ? "is-open" : string.Empty)" aria-label="Main navigation">
+            <NavLink href="/events" @onclick="CloseMenu">Explore events</NavLink>
+            @if (Session.HasRole("Participant"))
+            {
+                <NavLink href="/bookings" @onclick="CloseMenu">My bookings</NavLink>
+            }
+            @if (Session.HasRole("EventOrganiser"))
+            {
+                <NavLink href="/organiser" @onclick="CloseMenu">Organiser</NavLink>
+            }
+            @if (Session.HasRole("SuperAdmin"))
+            {
+                <NavLink href="/admin" @onclick="CloseMenu">Administration</NavLink>
+            }
+        </nav>
+
+        <div class="header-account">
+            @if (Session.IsAuthenticated)
+            {
+                <span class="account-label">@Session.Email</span>
+                <button class="button button-quiet button-small" type="button" @onclick="SignOut">
+                    Sign out
+                </button>
+            }
+            else
+            {
+                <NavLink class="button button-quiet button-small" href="/login">Sign in</NavLink>
+                <NavLink class="button button-primary button-small" href="/register">Get started</NavLink>
+            }
+        </div>
+    </div>
+</header>
+
+@code {
+    private bool _menuOpen;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+    }
+
+    private void OnSessionChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void ToggleMenu()
+    {
+        _menuOpen = !_menuOpen;
+    }
+
+    private void CloseMenu()
+    {
+        _menuOpen = false;
+    }
+
+    private void SignOut()
+    {
+        Session.Clear();
+        Navigation.NavigateTo("/");
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+    }
+}
+

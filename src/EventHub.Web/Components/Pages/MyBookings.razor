@@ -1,0 +1,157 @@
+@page "/bookings"
+@inject EventHubApiClient Api
+@inject AuthSession Session
+
+<PageTitle>My bookings | EventHub</PageTitle>
+
+<section class="page-heading page-heading-compact">
+    <p class="eyebrow">YOUR PLANS</p>
+    <h1>My <span>bookings.</span></h1>
+    <p>Everything you've got coming up, all in one place.</p>
+</section>
+
+@if (!Session.HasRole("Participant"))
+{
+    <div class="access-card">
+        <h2>Participant account required</h2>
+        <p>Sign in with a participant account to view and manage your bookings.</p>
+        <a class="button button-primary" href="/login">Sign in</a>
+    </div>
+}
+else if (_loading)
+{
+    <div class="loading-state"><span class="spinner"></span><span>Loading your bookings...</span></div>
+}
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="notice notice-error" role="alert">@_error</div>
+    <button class="button button-secondary" @onclick="LoadBookingsAsync">Try again</button>
+}
+else if (_bookings.Count == 0)
+{
+    <div class="empty-state">
+        <span class="empty-mark">✳</span>
+        <h2>No bookings yet</h2>
+        <p>Your next story is out there. Find an event and make it yours.</p>
+        <a class="button button-primary" href="/events">Explore events</a>
+    </div>
+}
+else
+{
+    @if (!string.IsNullOrWhiteSpace(_notice))
+    {
+        <div class="notice notice-success" role="status">@_notice</div>
+    }
+    <div class="booking-list">
+        @foreach (var booking in _bookings)
+        {
+            <article class="booking-row">
+                <div class="booking-date-block">
+                    <span>@booking.BookingDate.ToString("MMM")</span>
+                    <strong>@booking.BookingDate.ToString("dd")</strong>
+                </div>
+                <div class="booking-row-main">
+                    <span class="eyebrow">EVENT #@booking.EventId</span>
+                    <h2><a href="@($"/events/{booking.EventId}")">Event details</a></h2>
+                    <p>Booked @booking.BookingDate.ToLocalTime().ToString("MMM d, yyyy · h:mm tt")</p>
+                </div>
+                <div class="booking-row-actions">
+                    <span class="status-pill @StatusClass(booking.Status)">@booking.Status</span>
+                    @if (CanCancel(booking))
+                    {
+                        <button class="button button-quiet button-small"
+                                disabled="@(_cancellingId == booking.Id)"
+                                @onclick="() => CancelAsync(booking.Id)">
+                            @(_cancellingId == booking.Id ? "Cancelling..." : "Cancel booking")
+                        </button>
+                    }
+                </div>
+            </article>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<BookingDto> _bookings = [];
+    private bool _loading = true;
+    private int? _cancellingId;
+    private string? _error;
+    private string? _notice;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Session.HasRole("Participant"))
+        {
+            await LoadBookingsAsync();
+        }
+        else
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadBookingsAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _bookings = await Api.GetMyBookingsAsync();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Check that the API is running and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CancelAsync(int bookingId)
+    {
+        _cancellingId = bookingId;
+        _error = null;
+        _notice = null;
+        try
+        {
+            var booking = await Api.CancelBookingAsync(bookingId);
+            _notice = "Your booking was cancelled.";
+            _bookings = _bookings
+                .Select(item => item.Id == booking.Id ? booking : item)
+                .ToArray();
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _cancellingId = null;
+        }
+    }
+
+    private static bool CanCancel(BookingDto booking)
+    {
+        return booking.Status is Booking.ConfirmedStatus or Booking.WaitlistedStatus;
+    }
+
+    private static string StatusClass(string status)
+    {
+        return status switch
+        {
+            Booking.ConfirmedStatus => "status-confirmed",
+            Booking.WaitlistedStatus => "status-waitlisted",
+            Booking.CancelledStatus => "status-cancelled",
+            _ => "status-neutral"
+        };
+    }
+}

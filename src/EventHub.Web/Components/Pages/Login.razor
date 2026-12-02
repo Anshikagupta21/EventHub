@@ -1,0 +1,86 @@
+@page "/login"
+@inject EventHubApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Sign in | EventHub</PageTitle>
+
+<section class="auth-page">
+    <div class="auth-aside">
+        <p class="eyebrow">WELCOME BACK</p>
+        <h1>Your next great day is just around the corner.</h1>
+        <p>Sign in to book experiences and keep your plans in one place.</p>
+        <span class="auth-aside-stamp">SHOW UP<br />FOR LIFE</span>
+    </div>
+    <div class="auth-card">
+        <p class="eyebrow">EVENTHUB ACCOUNT</p>
+        <h2>Sign in</h2>
+        <p class="muted">Use your EventHub account to continue.</p>
+
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="notice notice-error" role="alert">@_error</div>
+        }
+
+        <EditForm Model="_form" OnValidSubmit="SignInAsync" FormName="login-form">
+            <DataAnnotationsValidator />
+            <div class="field">
+                <label for="login-email">Email address</label>
+                <InputText id="login-email" class="input" type="email"
+                           autocomplete="email" @bind-Value="_form.Email" />
+                <ValidationMessage For="@(() => _form.Email)" />
+            </div>
+            <div class="field">
+                <label for="login-password">Password</label>
+                <InputText id="login-password" class="input" type="password"
+                           autocomplete="current-password" @bind-Value="_form.Password" />
+                <ValidationMessage For="@(() => _form.Password)" />
+            </div>
+            <button class="button button-primary button-wide" type="submit" disabled="@_busy">
+                @(_busy ? "Signing in..." : "Sign in")
+            </button>
+        </EditForm>
+        <p class="auth-switch">New to EventHub? <a href="/register">Create an account</a></p>
+    </div>
+</section>
+
+@code {
+    private readonly LoginForm _form = new();
+    private bool _busy;
+    private string? _error;
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var response = await Api.LoginAsync(
+                new LoginApiRequest(_form.Email.Trim(), _form.Password));
+            Session.SignIn(response);
+            Navigation.NavigateTo("/");
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Check that the API is running and try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private sealed class LoginForm
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Password { get; set; } = string.Empty;
+    }
+}

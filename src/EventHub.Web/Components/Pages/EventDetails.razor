@@ -1,0 +1,162 @@
+@page "/events/{EventId:int}"
+@inject EventHubApiClient Api
+@inject AuthSession Session
+
+<PageTitle>@(_event is null ? "Event details | EventHub" : $"{_event.Title} | EventHub")</PageTitle>
+
+@if (_loading)
+{
+    <div class="loading-state page-loading"><span class="spinner"></span><span>Loading event...</span></div>
+}
+else if (_event is null)
+{
+    <section class="empty-state page-empty">
+        <span class="empty-mark">✳</span>
+        <h1>We couldn't find that event.</h1>
+        <p>@(_error ?? "It may have been removed or is no longer published.")</p>
+        <a class="button button-primary" href="/events">Back to events</a>
+    </section>
+}
+else
+{
+    <section class="detail-hero @CoverClass(_event.Category)">
+        <a class="back-link" href="/events">← All events</a>
+        <span class="detail-category">@_event.Category</span>
+        <span class="detail-glyph" aria-hidden="true">@CoverGlyph(_event.Category)</span>
+        <h1>@_event.Title</h1>
+        <p><span aria-hidden="true">⌖</span> @_event.Location</p>
+    </section>
+
+    <section class="detail-layout">
+        <div class="detail-main">
+            <p class="eyebrow">THE EXPERIENCE</p>
+            <h2>Make a day of it.</h2>
+            <p class="detail-description">@_event.Description</p>
+            <div class="detail-facts">
+                <div class="detail-fact">
+                    <span class="fact-label">WHEN</span>
+                    <strong>@_event.EventDate.ToLocalTime().ToString("dddd, MMMM d")</strong>
+                    <span>@_event.EventDate.ToLocalTime().ToString("h:mm tt")</span>
+                </div>
+                <div class="detail-fact">
+                    <span class="fact-label">WHERE</span>
+                    <strong>@_event.Location</strong>
+                    <span>@_event.Category</span>
+                </div>
+            </div>
+        </div>
+        <aside class="booking-card">
+            <span class="fact-label">YOUR PLACE</span>
+            <p class="booking-price">@(_event.TicketPrice == 0 ? "Free" : _event.TicketPrice.ToString("C"))</p>
+            <p class="muted">Capacity: @_event.Capacity</p>
+            @if (!string.IsNullOrWhiteSpace(_bookingMessage))
+            {
+                <div class="notice @(_bookingSucceeded ? "notice-success" : "notice-error")" role="status">
+                    @_bookingMessage
+                </div>
+            }
+            @if (Session.HasRole("Participant"))
+            {
+                <button class="button button-primary button-wide" @onclick="BookAsync" disabled="@_booking">
+                    @(_booking ? "Reserving..." : "Book this event")
+                </button>
+            }
+            else if (Session.IsAuthenticated)
+            {
+                <p class="muted small-copy">Sign in with a participant account to book this event.</p>
+            }
+            else
+            {
+                <a class="button button-primary button-wide" href="/login">Sign in to book</a>
+            }
+            <p class="booking-footnote">Your booking status will appear in My bookings.</p>
+        </aside>
+    </section>
+}
+
+@code {
+    [Parameter]
+    public int EventId { get; set; }
+
+    private EventDto? _event;
+    private bool _loading = true;
+    private bool _booking;
+    private bool _bookingSucceeded;
+    private string? _error;
+    private string? _bookingMessage;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loading = true;
+        _event = null;
+        _error = null;
+        try
+        {
+            _event = await Api.GetEventAsync(EventId);
+        }
+        catch (ApiException exception)
+        {
+            _error = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "EventHub could not reach the API. Check that the API is running and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task BookAsync()
+    {
+        _booking = true;
+        _bookingMessage = null;
+        try
+        {
+            var booking = await Api.CreateBookingAsync(EventId);
+            _bookingSucceeded = true;
+            _bookingMessage = booking.Status == Booking.WaitlistedStatus
+                ? "You're on the waitlist. We'll promote you if a place opens up."
+                : "Your place is confirmed. See you there!";
+        }
+        catch (ApiException exception)
+        {
+            _bookingSucceeded = false;
+            _bookingMessage = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _bookingSucceeded = false;
+            _bookingMessage = "EventHub could not reach the API. Please try again.";
+        }
+        finally
+        {
+            _booking = false;
+        }
+    }
+
+    private static string CoverClass(string category)
+    {
+        return category.ToLowerInvariant() switch
+        {
+            "music" or "music & nightlife" => "cover-rose",
+            "arts" or "arts & culture" => "cover-violet",
+            "food" or "food & drink" => "cover-orange",
+            "community" => "cover-green",
+            _ => "cover-blue"
+        };
+    }
+
+    private static string CoverGlyph(string category)
+    {
+        return category.ToLowerInvariant() switch
+        {
+            "music" or "music & nightlife" => "♫",
+            "arts" or "arts & culture" => "✳",
+            "food" or "food & drink" => "◇",
+            "community" => "⌂",
+            _ => "✦"
+        };
+    }
+}
